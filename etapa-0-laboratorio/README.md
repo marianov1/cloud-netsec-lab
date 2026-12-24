@@ -35,8 +35,8 @@ Decidí diseñar la red de adentro hacia afuera: primero una red aislada para Ne
 - **El aislamiento importa:** un conmutador externo pone a las VMs en la misma red que mi casa. Por eso la LAN de Nexo va en un conmutador privado.
 
 ### Capturas
-[Conmutadores creados en Hyper-V](capturas/t05-conmutadores-hyperv.png)
+![Conmutadores creados en Hyper-V](Capturas/t05-conmutadores-hyperv.png)
 
-[Adaptador vEthernet en Conexiones de red](capturas/t05-ncpa-vethernet.png)
+![Adaptador vEthernet en Conexiones de red](Capturas/t05-ncpa-vethernet.png)
 
-[Diagrama de los conmutadores](capturas/t05-diagrama-conmutadores.png)
+![Diagrama de los conmutadores](Capturas/t05-diagrama-conmutadores.png)
