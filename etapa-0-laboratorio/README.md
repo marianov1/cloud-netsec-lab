@@ -2,6 +2,17 @@
 
 En esta etapa preparo las herramientas base del portfolio: Git y GitHub para documentar mi trabajo, y Hyper-V para el laboratorio (hipervisor, conmutadores virtuales y direccionamiento IP).
 
+## Preparación (tickets 0.1 a 0.4)
+
+| Ticket | Qué hice |
+|---|---|
+| 0.1 | Aseguré mi cuenta de GitHub con doble factor (2FA) y configuré Git para no exponer mi correo personal |
+| 0.2 | Creé y publiqué este repositorio |
+| 0.3 | Escribí el README principal con el escenario de la empresa |
+| 0.4 | Activé Hyper-V, el hipervisor donde corre el laboratorio |
+
+---
+
 ## Ticket 0.5: Conmutadores virtuales de Hyper-V
 
 ### Qué me pidieron
