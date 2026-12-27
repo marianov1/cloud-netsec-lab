@@ -72,3 +72,80 @@ Address:  192.168.10.10
 - **Active Directory depende del DNS.** Si el DNS no funciona, los equipos no encuentran al controlador de dominio y los inicios de sesión pueden fallar, aunque el servidor esté encendido.
 - **El servidor y el dominio no son lo mismo.** `NEXO-DC01` es un equipo y `nexo.internal` es el dominio al que pertenece. Su nombre completo es `NEXO-DC01.nexo.internal`.
 - **Compartir la red no alcanza para ser parte del dominio.** `NEXO-FS01` se comunica con `NEXO-DC01`, pero todavía no es miembro: primero hay que unirlo.
+
+---
+
+## Ticket 1.2: Ordenar Nexo por áreas y crear usuarios
+
+### Qué me pidieron
+Organizar el dominio según las áreas de la empresa y dar de alta las cuentas de cinco personas.
+
+### Conceptos
+| Concepto | Qué es |
+|---|---|
+| Unidad organizativa (OU) | Una carpeta dentro del dominio para ordenar usuarios y equipos. Permite aplicar reglas a un área sin afectar a las demás |
+| Nombre de inicio de sesión | Lo que la persona escribe para entrar, por ejemplo `NEXO\lgomez`. No se puede repetir en todo el dominio |
+| SID | Número único que recibe cada cuenta al crearse. No cambia nunca, aunque cambie el nombre. Los permisos se asignan al SID |
+
+Siguiendo con la comparación del partido: cada OU es un barrio, y el SID es el DNI de cada vecino.
+
+### Qué hice
+1. Creé la OU `Nexo` y, adentro, una por área: `Administracion`, `Operaciones`, `Sistemas` y `Ventas`.
+2. Definí una **convención de nombres** para los usuarios: inicial y apellido, sin tildes ni ñ. Si ya existe, se agregan letras del nombre hasta que sea único.
+3. Di de alta las cuentas, todas con una contraseña temporal que la persona tiene que cambiar al iniciar sesión. Así, solo ella conoce la definitiva:
+
+| Persona | Área | Usuario | Cómo la creé |
+|---|---|---|---|
+| Laura Gómez | Ventas | `lgomez` | Interfaz gráfica |
+| Martín Núñez | Administración | `mnunez` | Interfaz gráfica |
+| Sofía Pereyra | Operaciones | `spereyra` | Interfaz gráfica |
+| Lucas Gómez | Sistemas | `lugomez` | Interfaz gráfica |
+| Diego Ramos | Operaciones | `dramos` | PowerShell |
+
+![OU de Nexo por área](Capturas/t12-ou-por-area.png)  
+*Las cuatro áreas dentro de la OU `Nexo`.*
+
+#### El alta por PowerShell
+Primero guardé la contraseña temporal en una variable, para no dejarla escrita en el comando. Después creé la cuenta con los mismos datos que pide el formulario:
+
+```powershell
+$clave = Read-Host "Contraseña temporal" -AsSecureString
+
+New-ADUser -Name "Diego Ramos" -DisplayName "Diego Ramos" -GivenName "Diego" -Surname "Ramos" -SamAccountName "dramos" -UserPrincipalName "dramos@nexo.internal" -Path "OU=Operaciones,OU=Nexo,DC=nexo,DC=internal" -AccountPassword $clave -ChangePasswordAtLogon $true -Enabled $true
+```
+
+### Qué falló y cómo lo resolví
+
+**1. No podía borrar una OU creada en el lugar equivocado**
+- **Síntoma:** creé una OU `Sistemas` dentro de `Operaciones` por error y no me dejaba eliminarla.
+- **Causa:** las OU se crean con la protección contra eliminación accidental activada.
+- **Solución:** activé **Ver → Características avanzadas**, destildé la protección en la pestaña **Objeto** de esa OU y la eliminé.
+
+**2. Dos personas con el mismo nombre de usuario**
+- **Síntoma:** al crear a Lucas Gómez, Active Directory avisó que `lgomez` ya estaba en uso.
+- **Causa:** ya era el usuario de Laura Gómez. Que estén en OU distintas no alcanza, porque el nombre es único en todo el dominio.
+- **Solución:** usé `lugomez` y dejé escrita la regla para los próximos casos. Preferí sumar una letra y no un número, porque así se puede deducir de quién es la cuenta.
+
+![Nombre de usuario repetido](Capturas/t12-usuario-repetido.png)  
+*Active Directory no permite repetir el nombre de inicio de sesión.*
+
+**3. No podía cambiar `mnuñez` por `mnunez`**
+- **Síntoma:** Active Directory decía que `mnunez` ya existía, aunque no había otra cuenta con ese nombre.
+- **Causa probable:** en sus búsquedas trata a la ñ y a la n como la misma letra, así que encontraba la cuenta que yo estaba modificando.
+- **Solución:** la cambié primero a un nombre intermedio y después a `mnunez`. No la borré para crearla de nuevo, porque la cuenta nueva habría tenido otro SID.
+
+### Cómo lo verifiqué
+Con este comando listé todas las cuentas de la OU `Nexo`. Aparecen las cinco, con el usuario correcto y habilitadas:
+
+```powershell
+Get-ADUser -Filter * -SearchBase "OU=Nexo,DC=nexo,DC=internal" | Select-Object Name, SamAccountName, Enabled
+```
+
+![Alta y verificación por PowerShell](Capturas/t12-alta-powershell.png)  
+*El listado antes y después de crear a Diego Ramos.*
+
+### Qué aprendí
+- **Una cuenta se renombra, no se borra y se vuelve a crear.** Los permisos y el perfil de Windows están vinculados al SID. Una cuenta nueva con el mismo nombre es otra persona para Windows: pierde los accesos y arranca con un perfil vacío.
+- **Una cuenta está en una sola OU.** Si alguien cambia de área, se mueve la cuenta y conserva su usuario y su SID.
+- **Las OU sirven para aplicar reglas por área.** Los permisos sobre carpetas y recursos se dan con grupos.
+- **PowerShell usa verbo y sustantivo.** `Get-ADUser` consulta y `New-ADUser` crea. Si un comando no muestra nada, normalmente salió bien, pero hay que verificarlo.
