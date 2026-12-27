@@ -149,3 +149,62 @@ Get-ADUser -Filter * -SearchBase "OU=Nexo,DC=nexo,DC=internal" | Select-Object N
 - **Una cuenta está en una sola OU.** Si alguien cambia de área, se mueve la cuenta y conserva su usuario y su SID.
 - **Las OU sirven para aplicar reglas por área.** Los permisos sobre carpetas y recursos se dan con grupos.
 - **PowerShell usa verbo y sustantivo.** `Get-ADUser` consulta y `New-ADUser` crea. Si un comando no muestra nada, normalmente salió bien, pero hay que verificarlo.
+
+---
+
+## Ticket 1.3: Grupos para dar accesos
+
+### Qué me pidieron
+Dar los accesos por grupos y no persona por persona. Además, Laura Gómez, de Ventas, iba a cubrir unas vacaciones en Administración y necesitaba los accesos de esa área.
+
+### Conceptos
+Un **grupo de seguridad** es una lista de cuentas a la que se le dan permisos. El permiso se configura una sola vez para el grupo, y después alcanza con agregar o quitar personas.
+
+Al principio me costó diferenciar un grupo de una OU, porque los dos parecen separar gente. Lo que me lo aclaró fue esta diferencia:
+
+- **La OU responde "¿dónde está?".** Cada cuenta está en una sola.
+- **El grupo responde "¿qué puede usar?".** Cada cuenta puede estar en muchos.
+
+En la comparación del partido, la OU es el barrio donde vive cada vecino y los grupos son los carnets que tiene.
+
+### Qué hice
+1. Creé la OU `Grupos` dentro de `Nexo`, para no mezclar los grupos con las personas.
+2. Creé cuatro grupos de seguridad de ámbito global. El prefijo `GG` significa "grupo global".
+3. Agregué a cada persona según lo que necesita usar:
+
+| Persona | OU (dónde está) | Grupos (qué puede usar) |
+|---|---|---|
+| Laura Gómez | `Ventas` | `GG-ListaPrecios`, `GG-Facturacion`, `GG-VPN` |
+| Martín Núñez | `Administracion` | `GG-Facturacion` |
+| Sofía Pereyra | `Operaciones` | `GG-Stock` |
+| Diego Ramos | `Operaciones` | `GG-Stock`, `GG-VPN` |
+| Lucas Gómez | `Sistemas` | `GG-Stock`, `GG-VPN` |
+
+A Laura la agregué al grupo de Facturación y no la moví de OU, porque los permisos se dan por grupo. Como era algo temporal, al terminar alcanza con quitarla de ese grupo.
+
+Los grupos todavía no dan acceso a nada: las carpetas compartidas las configuro en el próximo ticket, y la VPN, en la etapa 3.
+
+![Grupos de Nexo](Capturas/t13-grupos.png)  
+*Los cuatro grupos, con nombres que indican qué abre cada uno.*
+
+### Qué cambié en el camino
+Primero les había puesto a los grupos el nombre de cada área (`GG-Ventas`, `GG-Operaciones`). Coincidían con las OU y se confundían. Los renombré según el recurso al que dan acceso, y así se entiende qué permite cada uno con solo leer la lista. No los borré para crearlos de nuevo: al renombrarlos conservaron sus miembros y su SID.
+
+### Cómo lo verifiqué
+Agregué los últimos miembros con PowerShell y después listé los cuatro grupos, para comparar el resultado con la tabla:
+
+```powershell
+Add-ADGroupMember "GG-VPN" -Members lgomez, dramos
+Add-ADGroupMember "GG-Stock" -Members lugomez
+
+foreach ($g in "GG-ListaPrecios","GG-Facturacion","GG-Stock","GG-VPN") { "--- $g"; (Get-ADGroupMember $g).Name }
+```
+
+![Miembros de cada grupo](Capturas/t13-miembros-powershell.png)  
+*Los miembros de cada grupo coinciden con la tabla.*
+
+### Qué aprendí
+- **Mover una cuenta de OU no le da accesos.** Los accesos los dan los grupos. La OU define qué reglas se le aplican.
+- **En un cambio de puesto también hay que quitar.** Si alguien pasa a otra área, se mueve su cuenta de OU, se le dan los accesos nuevos y se le sacan los que ya no usa. Si no, se acumulan permisos que nadie controla.
+- **"Miembros" y "Miembro de" no son lo mismo.** La primera pestaña muestra quién está en el grupo. La segunda, a qué otros grupos pertenece.
+- **El nombre importa.** Un grupo bien nombrado hace más fácil revisar quién tiene acceso a qué.
