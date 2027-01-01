@@ -288,3 +288,75 @@ Get-SmbShareAccess -Name Stock
 - **Ante un problema de acceso hay que revisar las dos pestañas.** Que Seguridad esté bien no alcanza si Compartir es más restrictiva.
 - **Las pruebas se hacen por la red y con una cuenta común.** Desde `C:` no se aplican los permisos de Compartir, y el administrador entra a todo.
 - **Quitar no es lo mismo que denegar.** Si un grupo no está en la lista, no entra. Denegar bloquea aunque otro grupo de la persona lo permita, por eso conviene evitarlo salvo en casos puntuales.
+
+---
+
+## Ticket 1.5: Alta y baja de usuarios
+
+### Qué me pidieron
+Martín Núñez deja la empresa y lo reemplaza Carla Méndez en Administración. Había que darle a Carla su cuenta y el acceso a Facturación, y revocar los accesos de Martín.
+
+### Conceptos
+| Acción | Qué pasa con la cuenta | Cuándo se usa |
+|---|---|---|
+| **Deshabilitar** | No puede iniciar sesión, pero conserva su SID y sus datos. Se puede volver atrás | El mismo día de la baja |
+| **Eliminar** | Se pierde el SID. Una cuenta nueva con el mismo nombre es otra cuenta para Windows | Después del plazo que define la empresa |
+
+### Qué hice
+
+#### Alta de Carla
+1. Creé la cuenta `cmendez` en la OU `Administracion`, con una contraseña temporal que tuvo que cambiar en su primer ingreso.
+2. La agregué a `GG-Facturacion`. No modifiqué la carpeta ni entré a `NEXO-FS01`, porque el permiso ya lo tiene el grupo.
+
+![Carla en GG-Facturacion](Capturas/t15-carla-en-grupo.png)  
+*Carla recibe el acceso a través del grupo.*
+
+#### Baja de Martín
+1. **Deshabilité la cuenta**, para cortar los inicios de sesión enseguida.
+2. **Anoté en la descripción** la fecha de la baja y los grupos que tenía, por si hay que restaurarle el acceso.
+3. **La quité de `GG-Facturacion`**, para que no recupere el acceso si alguien la habilita por error.
+4. **La moví a una OU nueva, `Bajas`**, separada de las cuentas activas.
+
+![Martín en la OU Bajas](Capturas/t15-martin-en-bajas.png)  
+*La flecha hacia abajo del ícono indica que la cuenta está deshabilitada.*
+
+### Qué falló y cómo lo resolví
+
+**1. Eliminé la cuenta en lugar de deshabilitarla**
+- **Qué pasó:** en el primer intento, eliminé la cuenta de Martín directamente.
+- **Por qué es un problema:** con la cuenta se pierde el SID. Si la persona vuelve, hay que crearle otra cuenta y darle todos los accesos de nuevo. Y si hay que investigar qué hizo, los registros quedan asociados a un SID que ya no tiene dueño.
+- **Solución:** creé la cuenta otra vez, con su grupo, e hice la baja con el procedimiento de arriba.
+
+**2. Carla no llegaba a la carpeta**
+- **Síntoma:** Windows decía que el nombre podía estar mal escrito o que había un problema con la red.
+- **Causa:** escribí `\\NEXO\Facturacion`, con el nombre del dominio. Va el nombre del servidor que tiene la carpeta.
+- **Solución:** entré a `\\NEXO-FS01\Facturacion`.
+
+El mensaje ayuda a saber dónde buscar. "No tiene permiso" indica que se llegó a la carpeta y hay que revisar los accesos. Este otro indica que no se llegó, y hay que revisar la dirección o la red.
+
+### Cómo lo verifiqué
+| Persona | Prueba | Resultado |
+|---|---|---|
+| Carla Méndez | Entrar a `\\NEXO-FS01\Facturacion` y guardar un archivo | **Acceso concedido** |
+| Martín Núñez | Iniciar sesión con su contraseña correcta | **Acceso revocado** |
+
+![Carla guarda un archivo](Capturas/t15-carla-guarda.png)  
+*Carla entra por la red y puede guardar cambios.*
+
+![Cuenta deshabilitada](Capturas/t15-cuenta-deshabilitada.png)  
+*Martín ya no puede iniciar sesión.*
+
+Después revisé la baja completa con un solo comando de PowerShell:
+
+```powershell
+Get-ADUser mnunez -Properties Description, MemberOf | Format-List Name, Enabled, Description, MemberOf
+```
+
+![Control de la baja por PowerShell](Capturas/t15-baja-powershell.png)  
+*Deshabilitada, con la nota de la baja y sin grupos asignados.*
+
+### Qué aprendí
+- **Primero se deshabilita y después se elimina.** El acceso se corta en el momento, pero se conserva la posibilidad de volver atrás o de investigar.
+- **Los cambios de grupo se aplican al iniciar sesión.** Si agrego a alguien a un grupo mientras está trabajando, tiene que cerrar la sesión y volver a entrar.
+- **Las bajas van a una OU y no a un grupo.** Un grupo sirve para dar acceso a algo, y una cuenta dada de baja no necesita ninguno.
+- **Un alta o una baja termina cuando se verifica.** Hacer el cambio no alcanza: hay que probar que quien tiene que entrar entra, y que quien no, ya no puede.
