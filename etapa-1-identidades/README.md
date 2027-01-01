@@ -208,3 +208,83 @@ foreach ($g in "GG-ListaPrecios","GG-Facturacion","GG-Stock","GG-VPN") { "--- $g
 - **En un cambio de puesto también hay que quitar.** Si alguien pasa a otra área, se mueve su cuenta de OU, se le dan los accesos nuevos y se le sacan los que ya no usa. Si no, se acumulan permisos que nadie controla.
 - **"Miembros" y "Miembro de" no son lo mismo.** La primera pestaña muestra quién está en el grupo. La segunda, a qué otros grupos pertenece.
 - **El nombre importa.** Un grupo bien nombrado hace más fácil revisar quién tiene acceso a qué.
+
+---
+
+## Ticket 1.4: Carpetas compartidas con permisos por grupo
+
+### Qué me pidieron
+Crear carpetas compartidas para las áreas de Nexo, de modo que cada persona entre solo a las que necesita. Para eso, primero había que unir `NEXO-FS01` al dominio, porque hasta ahora no reconocía las cuentas de Nexo.
+
+### Conceptos
+Una carpeta compartida tiene dos listas de permisos, cada una en su pestaña:
+
+| Pestaña | Qué controla | Cuándo se aplica |
+|---|---|---|
+| **Compartir** (permisos del recurso compartido) | Quién entra por la red y hasta dónde puede llegar | Solo al entrar por la red (`\\NEXO-FS01\Stock`) |
+| **Seguridad** (permisos NTFS) | Quién puede leer, modificar o administrar la carpeta | Siempre, por la red o desde el propio servidor |
+
+Por la red, **las dos tienen que permitir el acceso**, y vale la más restrictiva.
+
+También trabajé con la **herencia**: por defecto, una carpeta recibe los permisos de donde está guardada. Si la deshabilito, pasa a tener una lista propia, y lo que se guarda adentro hereda esa lista.
+
+### Qué hice
+1. Configuré `NEXO-DC01` como servidor DNS de `NEXO-FS01`, para que encuentre al controlador de dominio, y lo uní a `nexo.internal`.
+2. Creé en `C:\Compartido` las carpetas `ListaPrecios`, `Facturacion` y `Stock`.
+3. En **Compartir**, le di a `Todos` los permisos **Cambiar** y **Leer**. El control más preciso lo dejé en Seguridad, que se aplica siempre.
+4. En **Seguridad**, deshabilité la herencia y quité al grupo `Usuarios`, que incluye a todas las cuentas del dominio.
+5. Agregué el grupo de cada carpeta con el permiso **Modificar**. No di Control total, porque también permite cambiar los permisos, y eso les corresponde a los administradores.
+
+![Quién puede abrir cada carpeta](Capturas/t14-quien-abre-que.png)  
+*Las personas están en grupos, y cada carpeta le da permiso a un grupo.*
+
+![NEXO-FS01 en el dominio](Capturas/t14-fs01-en-dominio.png)  
+*`NEXO-FS01` ya es miembro de `nexo.internal`.*
+
+![Permisos del recurso compartido](Capturas/t14-permiso-compartir.png)  
+*Pestaña Compartir: por la red se puede, como máximo, leer y modificar.*
+
+![Permisos NTFS](Capturas/t14-permiso-seguridad.png)  
+*Pestaña Seguridad: solo `GG-Stock` y los administradores. `Usuarios` ya no está.*
+
+### Qué falló y cómo lo resolví
+Reproduje a propósito una falla común, para ver cómo se comportan las dos listas.
+
+**Diego podía abrir el archivo de `Stock`, pero no guardar los cambios**
+- **Síntoma:** al guardar, el archivo no se sobrescribía. En su lugar, el Bloc de notas abría la ventana "Guardar como".
+- **Causa:** Diego tenía permiso para leer, pero no para modificar. En Seguridad, `GG-Stock` tenía Modificar, pero en Compartir `Todos` había quedado solo con Leer, y vale la más restrictiva.
+- **Solución:** con la cuenta de administrador, volví a permitir **Cambiar** en la pestaña Compartir. Diego pudo guardar de nuevo.
+
+![Diego no puede guardar](Capturas/t14-solo-lectura.png)  
+*Diego abre el archivo, pero no puede sobrescribirlo.*
+
+### Cómo lo verifiqué
+Inicié sesión con cuentas comunes y entré por la red, a `\\NEXO-FS01`, para que se aplicaran las dos listas:
+
+| Persona | Carpeta | Resultado |
+|---|---|---|
+| Laura Gómez | `ListaPrecios` | Entra |
+| Diego Ramos | `ListaPrecios` | Acceso denegado |
+| Diego Ramos | `Stock` | Entra y guarda cambios |
+| Diego Ramos | `Facturacion` | Acceso denegado |
+| Martín Núñez | `Facturacion` | Entra y guarda cambios |
+
+![Acceso denegado](Capturas/t14-acceso-denegado.png)  
+*Diego no está en `GG-Facturacion`, así que no puede entrar.*
+
+Después consulté las dos listas con PowerShell:
+
+```powershell
+Get-SmbShareAccess -Name Stock
+
+(Get-Acl C:\Compartido\Stock).Access | Format-Table IdentityReference, FileSystemRights, IsInherited
+```
+
+![Permisos desde PowerShell](Capturas/t14-acl-powershell.png)  
+*`IsInherited` en `False` confirma que los permisos son propios de la carpeta y no heredados.*
+
+### Qué aprendí
+- **El permiso se le da al grupo, no a la persona.** Si entra alguien nuevo a Administración, lo agrego a `GG-Facturacion` y no toco la carpeta. Si se va, lo saco del grupo y no quedan accesos olvidados en otras carpetas.
+- **Ante un problema de acceso hay que revisar las dos pestañas.** Que Seguridad esté bien no alcanza si Compartir es más restrictiva.
+- **Las pruebas se hacen por la red y con una cuenta común.** Desde `C:` no se aplican los permisos de Compartir, y el administrador entra a todo.
+- **Quitar no es lo mismo que denegar.** Si un grupo no está en la lista, no entra. Denegar bloquea aunque otro grupo de la persona lo permita, por eso conviene evitarlo salvo en casos puntuales.
